@@ -394,6 +394,21 @@ class TestHttpRouteEnvelopeParsing:
         assert resp.status_code == 400
         assert resp.json()["error"]["code"] == "MALFORMED_ENVELOPE"
 
+    def test_deeply_nested_json_returns_400(self):
+        # json.loads gives up on deep nesting with a RecursionError, not a
+        # JSONDecodeError — still the peer's malformed body, so still a 400.
+        body = b"[" * 100_000 + b"]" * 100_000
+        resp = self._client().post("/ldp/messages", content=body)
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "MALFORMED_ENVELOPE"
+
+    def test_integer_over_digit_limit_returns_400(self):
+        # An integer past Python's int max-str-digits limit raises a plain
+        # ValueError from json.loads — also the peer's error, also a 400.
+        resp = self._client().post("/ldp/messages", content=b"1" * 5000)
+        assert resp.status_code == 400
+        assert resp.json()["error"]["code"] == "MALFORMED_ENVELOPE"
+
     def test_invalid_envelope_returns_400(self):
         # Well-formed JSON, but not a valid envelope (the required `body` is
         # absent) — model_validate raises, and the route must map it to 400.

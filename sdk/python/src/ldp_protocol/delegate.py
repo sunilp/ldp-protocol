@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -350,11 +349,12 @@ class LdpDelegate(ABC):
         def _bad_request(message: str) -> JSONResponse:
             # A malformed request is the peer's error, not ours: answer with a
             # structured LDP error at 400 rather than leaking the parse failure
-            # as an unhandled 500.
-            return JSONResponse(
-                {"error": LdpError.transport("MALFORMED_ENVELOPE", message).model_dump()},
-                status_code=400,
+            # as an unhandled 500. Not retryable: the same envelope sent again
+            # fails the same way.
+            error = LdpError.transport("MALFORMED_ENVELOPE", message).model_copy(
+                update={"retryable": False}
             )
+            return JSONResponse({"error": error.model_dump()}, status_code=400)
 
         async def handle_identity(request: Request) -> JSONResponse:
             # Serve the honest, advertised view (modes narrowed to installed
@@ -366,15 +366,17 @@ class LdpDelegate(ABC):
             return JSONResponse({"capabilities": caps})
 
         async def handle_messages(request: Request) -> JSONResponse:
-            # Parse the envelope defensively. Bad JSON (JSONDecodeError) or a bad
-            # encoding (UnicodeDecodeError) is the peer's fault → 400; a malformed
+            # Parse the envelope defensively. Bad JSON (JSONDecodeError), a bad
+            # encoding (UnicodeDecodeError), an integer over Python's digit limit
+            # (a plain ValueError; all three are ValueErrors) or JSON nested too
+            # deeply to parse (RecursionError) is the peer's fault → 400; a malformed
             # but well-encoded envelope raises ValidationError → 400. Anything
             # else (a server/transport fault, or a bug inside handle_message)
             # propagates as a 500 — it is ours, not the peer's, and must stay
             # observable rather than be mislabelled a bad request.
             try:
                 data = await request.json()
-            except (json.JSONDecodeError, UnicodeDecodeError):
+            except (ValueError, RecursionError):
                 return _bad_request("Request body is not valid JSON")
             try:
                 envelope = LdpEnvelope.model_validate(data)
