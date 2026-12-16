@@ -30,6 +30,36 @@ use tracing::{debug, info};
 /// Used to plug in actual task execution logic.
 pub type TaskHandler = Arc<dyn Fn(&str, &Value) -> Value + Send + Sync>;
 
+/// Read the initiator's ordered `preferred_payload_modes` from a SESSION_PROPOSE
+/// config.
+///
+/// The list is untrusted wire input: unknown mode names and non-string entries
+/// are dropped, and a value that is not a list means no preference (so the
+/// session negotiates down to Text). This matches the Python SDK.
+fn proposed_payload_modes(config: &Value) -> Vec<PayloadMode> {
+    match config.get("preferred_payload_modes") {
+        Some(Value::Array(items)) => items.iter().filter_map(payload_mode_name).collect(),
+        Some(_) => Vec::new(),
+        // Older Rust clients send one mode as `payload_mode`. Honoured only
+        // when the list is absent; remove this fallback after one release.
+        None => config
+            .get("payload_mode")
+            .and_then(payload_mode_name)
+            .map(|mode| vec![mode, PayloadMode::Text])
+            .unwrap_or_default(),
+    }
+}
+
+/// A payload mode written as its name. serde would also read the object form
+/// `{"semantic_frame": null}` as a mode; the wire format is a string, so only
+/// a string counts, as in the Python SDK.
+fn payload_mode_name(value: &Value) -> Option<PayloadMode> {
+    match value {
+        Value::String(_) => serde_json::from_value(value.clone()).ok(),
+        _ => None,
+    }
+}
+
 /// A minimal LDP server for testing and research.
 pub struct LdpServer {
     /// This server's identity card.
@@ -242,15 +272,9 @@ impl LdpServer {
             ));
         }
 
-        // Extract requested payload mode (default to SemanticFrame).
-        let requested_mode = config
-            .get("payload_mode")
-            .and_then(|v| serde_json::from_value::<PayloadMode>(v.clone()).ok())
-            .unwrap_or(PayloadMode::SemanticFrame);
-
-        // Negotiate payload mode.
+        // Negotiate payload mode from the initiator's ordered preferences.
         let negotiated = negotiate_payload_mode(
-            &[requested_mode, PayloadMode::Text],
+            &proposed_payload_modes(config),
             &self.identity.supported_payload_modes,
         );
 
