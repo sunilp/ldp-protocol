@@ -79,6 +79,7 @@ class LdpClient:
             "config": {
                 "preferred_payload_modes": ["SemanticFrame", "Text"],
                 "ttl_secs": 3600,
+                "trust_domain": "research.internal",
             },
         })
         resp = await self.http.post(f"{url}/ldp/messages", json=propose)
