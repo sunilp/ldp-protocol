@@ -152,10 +152,12 @@ All LDP messages are wrapped in an envelope:
   "config": {
     "preferred_payload_modes": ["semantic_frame", "text"],
     "ttl_secs": 3600,
-    "required_trust_domain": "research.internal"
+    "trust_domain": "research.internal"
   }
 }
 ```
+
+`trust_domain` is the initiator's own trust domain and is required.
 
 #### SESSION_ACCEPT
 
