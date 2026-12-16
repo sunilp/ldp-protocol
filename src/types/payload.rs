@@ -95,17 +95,19 @@ pub fn negotiate_payload_mode(
         .copied()
         .unwrap_or(PayloadMode::Text);
 
-    // Build fallback chain: lower-priority modes both support.
-    let fallback_chain: Vec<PayloadMode> = initiator_prefs
-        .iter()
-        .filter(|mode| {
-            mode.is_implemented()
-                && **mode != agreed
-                && responder_prefs.contains(mode)
-                && mode.mode_number() < agreed.mode_number()
-        })
-        .copied()
-        .collect();
+    // Build fallback chain: lower-priority modes both support. The lists can
+    // come from a peer and repeat a mode; each mode is listed once.
+    let mut fallback_chain: Vec<PayloadMode> = Vec::new();
+    for mode in initiator_prefs {
+        if mode.is_implemented()
+            && *mode != agreed
+            && responder_prefs.contains(mode)
+            && mode.mode_number() < agreed.mode_number()
+            && !fallback_chain.contains(mode)
+        {
+            fallback_chain.push(*mode);
+        }
+    }
 
     NegotiatedPayload {
         mode: agreed,
@@ -152,5 +154,18 @@ mod tests {
         let result = negotiate_payload_mode(&initiator, &responder);
         // SemanticGraph is not implemented, so should fall through.
         assert_eq!(result.mode, PayloadMode::Text);
+    }
+    #[test]
+    fn negotiate_fallback_chain_has_no_duplicates() {
+        let initiator = vec![
+            PayloadMode::SemanticFrame,
+            PayloadMode::Text,
+            PayloadMode::SemanticFrame,
+            PayloadMode::Text,
+        ];
+        let responder = vec![PayloadMode::SemanticFrame, PayloadMode::Text];
+        let result = negotiate_payload_mode(&initiator, &responder);
+        assert_eq!(result.mode, PayloadMode::SemanticFrame);
+        assert_eq!(result.fallback_chain, vec![PayloadMode::Text]);
     }
 }

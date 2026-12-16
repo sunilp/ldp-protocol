@@ -12,7 +12,7 @@
 use crate::client::LdpClient;
 use crate::config::LdpAdapterConfig;
 use crate::types::messages::{LdpEnvelope, LdpMessageBody};
-use crate::types::payload::{negotiate_payload_mode, PayloadMode};
+use crate::types::payload::{NegotiatedPayload, PayloadMode};
 use crate::types::session::{LdpSession, SessionState};
 use chrono::Utc;
 use std::collections::HashMap;
@@ -80,6 +80,15 @@ impl SessionManager {
 
         info!(url = %url, "Establishing new LDP session");
 
+        // Offer and propose only the modes this client can speak, in order of
+        // preference. The responder picks the session mode from this list.
+        let proposed_modes: Vec<PayloadMode> = session_config
+            .preferred_payload_modes
+            .iter()
+            .copied()
+            .filter(PayloadMode::is_implemented)
+            .collect();
+
         // Step 1: Send HELLO
         let mut hello = LdpEnvelope::new(
             "", // No session yet
@@ -87,7 +96,7 @@ impl SessionManager {
             url,
             LdpMessageBody::Hello {
                 delegate_id: our_delegate_id.clone(),
-                supported_modes: session_config.preferred_payload_modes.clone(),
+                supported_modes: proposed_modes.clone(),
             },
             PayloadMode::Text,
         );
@@ -99,15 +108,9 @@ impl SessionManager {
 
         let hello_response = self.client.send_message(url, &hello).await?;
 
-        // Step 2: Parse CAPABILITY_MANIFEST response
-        let remote_modes = match &hello_response.body {
-            LdpMessageBody::CapabilityManifest { capabilities } => {
-                // Extract supported modes from capability manifest.
-                capabilities
-                    .get("supported_modes")
-                    .and_then(|v| serde_json::from_value::<Vec<PayloadMode>>(v.clone()).ok())
-                    .unwrap_or_else(|| vec![PayloadMode::Text])
-            }
+        // Step 2: Expect a CAPABILITY_MANIFEST response
+        match &hello_response.body {
+            LdpMessageBody::CapabilityManifest { .. } => {}
             other => {
                 return Err(format!(
                     "Expected CAPABILITY_MANIFEST response to HELLO, got: {:?}",
@@ -118,25 +121,20 @@ impl SessionManager {
 
         let remote_delegate_id = hello_response.from.clone();
 
-        // Step 3: Negotiate payload mode
-        let negotiated =
-            negotiate_payload_mode(&session_config.preferred_payload_modes, &remote_modes);
-
-        debug!(
-            mode = %negotiated.mode,
-            fallbacks = ?negotiated.fallback_chain,
-            "Payload mode negotiated"
-        );
-
         // Step 4: Send SESSION_PROPOSE (trust is enforced in discover())
         let session_id = uuid::Uuid::new_v4().to_string();
+        // Servers before preferred_payload_modes read only payload_mode, so
+        // send our first choice there too (text when we propose nothing).
+        // Newer servers read the list first. Remove after one release.
+        let legacy_mode = proposed_modes.first().copied().unwrap_or(PayloadMode::Text);
         let mut propose = LdpEnvelope::new(
             &session_id,
             our_delegate_id,
             &remote_delegate_id,
             LdpMessageBody::SessionPropose {
                 config: serde_json::json!({
-                    "payload_mode": negotiated.mode,
+                    "preferred_payload_modes": proposed_modes,
+                    "payload_mode": legacy_mode,
                     "ttl_secs": session_config.ttl_secs,
                     "trust_domain": self.config.trust_domain.name,
                 }),
@@ -157,9 +155,31 @@ impl SessionManager {
                 session_id: accepted_id,
                 negotiated_mode,
             } => {
+                // The responder decides the mode; hold the one it accepted.
+                // Text is the universal floor. Any other mode must be one we
+                // proposed, or we could not encode the session's tasks.
+                let mode = *negotiated_mode;
+                if mode != PayloadMode::Text && !proposed_modes.contains(&mode) {
+                    return Err(format!(
+                        "Responder negotiated payload mode '{}', which this client did not propose and cannot encode",
+                        mode
+                    ));
+                }
+                let mut fallback_chain: Vec<PayloadMode> = Vec::new();
+                for m in &proposed_modes {
+                    if m.mode_number() < mode.mode_number() && !fallback_chain.contains(m) {
+                        fallback_chain.push(*m);
+                    }
+                }
+                let negotiated = NegotiatedPayload {
+                    mode,
+                    fallback_chain,
+                };
+
                 info!(
                     session_id = %accepted_id,
-                    mode = %negotiated_mode,
+                    mode = %mode,
+                    fallbacks = ?negotiated.fallback_chain,
                     "LDP session established"
                 );
 
