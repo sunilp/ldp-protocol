@@ -42,7 +42,7 @@ impl TrustDomain {
         if self.name == peer {
             return true; // Same domain always trusted.
         }
-        self.allow_cross_domain && self.trusted_peers.contains(&peer.to_string())
+        self.allow_cross_domain && self.trusted_peers.iter().any(|p| p == peer)
     }
 
     /// Check if two domains mutually trust each other.
