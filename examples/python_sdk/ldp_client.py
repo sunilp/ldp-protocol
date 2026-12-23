@@ -42,7 +42,7 @@ class LdpClient:
             "from": self.delegate_id,
             "to": to,
             "body": body,
-            "payload_mode": "SemanticFrame",
+            "payload_mode": "semantic_frame",
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "provenance": None,
         }
@@ -67,7 +67,7 @@ class LdpClient:
         hello = self._envelope(temp_session, remote_id, {
             "type": "HELLO",
             "delegate_id": self.delegate_id,
-            "supported_modes": ["SemanticFrame", "Text"],
+            "supported_modes": ["semantic_frame", "text"],
         })
         resp = await self.http.post(f"{url}/ldp/messages", json=hello)
         manifest = resp.json()
@@ -77,7 +77,7 @@ class LdpClient:
         propose = self._envelope(temp_session, remote_id, {
             "type": "SESSION_PROPOSE",
             "config": {
-                "preferred_payload_modes": ["SemanticFrame", "Text"],
+                "preferred_payload_modes": ["semantic_frame", "text"],
                 "ttl_secs": 3600,
                 "trust_domain": "research.internal",
             },
