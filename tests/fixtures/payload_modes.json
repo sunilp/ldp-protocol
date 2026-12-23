@@ -1,0 +1,124 @@
+{
+  "_comment": "Shared by the Rust tests (tests/payload_modes_fixture.rs) and the Python tests (sdk/python/tests/test_cross_sdk_payload_modes.py). Both SDKs must produce `propose.config` from `propose.session_config`, negotiate every `negotiation` case the same way, and take the session mode from SESSION_ACCEPT as in `accept` (a case's `session_config`, when present, replaces `propose.session_config` for that case).",
+  "propose": {
+    "session_config": {
+      "preferred_payload_modes": ["semantic_graph", "semantic_frame", "text"],
+      "ttl_secs": 3600
+    },
+    "trust_domain": "research.internal",
+    "config": {
+      "preferred_payload_modes": ["semantic_frame", "text"],
+      "ttl_secs": 3600,
+      "trust_domain": "research.internal"
+    },
+    "_rust_payload_mode": "For one release the Rust client also sends config.payload_mode, its first proposed mode (text when it proposes none), so an older Rust server still gets the mode it asked for. The Python client does not send it.",
+    "rust_payload_mode": "semantic_frame"
+  },
+  "negotiation": {
+    "responder_modes": ["semantic_frame", "text"],
+    "trust_domain": "research.internal",
+    "cases": [
+      {
+        "name": "text only",
+        "config": {"preferred_payload_modes": ["text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "semantic frame first",
+        "config": {"preferred_payload_modes": ["semantic_frame", "text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "semantic_frame"
+      },
+      {
+        "name": "the initiator's order wins when both sides have both modes",
+        "config": {"preferred_payload_modes": ["text", "semantic_frame"], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "both keys sent and different: the list wins",
+        "config": {"preferred_payload_modes": ["text"], "payload_mode": "semantic_frame", "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "unknown mode names are dropped",
+        "config": {"preferred_payload_modes": ["wormhole_mode", "text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a known mode after an unknown one still counts",
+        "config": {"preferred_payload_modes": ["wormhole_mode", "semantic_frame", "text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "semantic_frame"
+      },
+      {
+        "name": "non-string entries are dropped",
+        "config": {"preferred_payload_modes": [42, null, "text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a mode written as an object is not a string and is dropped",
+        "config": {"preferred_payload_modes": [{"semantic_frame": null}, "text"], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a payload_mode written as an object is no preference",
+        "config": {"payload_mode": {"semantic_frame": null}, "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a list that is not a list is no preference",
+        "config": {"preferred_payload_modes": "semantic_frame", "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "an empty list is no preference",
+        "config": {"preferred_payload_modes": [], "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "an empty list beside payload_mode is no preference: the list wins",
+        "config": {"preferred_payload_modes": [], "payload_mode": "semantic_frame", "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a list of only unknown names beside payload_mode is no preference: the list wins",
+        "config": {"preferred_payload_modes": ["wormhole_mode"], "payload_mode": "semantic_frame", "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "a null list beside payload_mode is no preference: the list wins",
+        "config": {"preferred_payload_modes": null, "payload_mode": "semantic_frame", "trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      },
+      {
+        "name": "no list at all is no preference",
+        "config": {"trust_domain": "research.internal"},
+        "negotiated_mode": "text"
+      }
+    ]
+  },
+  "accept": {
+    "manifest_modes": ["semantic_frame", "text"],
+    "cases": [
+      {
+        "name": "the client holds the mode the responder accepted",
+        "negotiated_mode": "text",
+        "session_mode": "text"
+      },
+      {
+        "name": "the client holds semantic_frame when the responder accepted it",
+        "negotiated_mode": "semantic_frame",
+        "session_mode": "semantic_frame"
+      },
+      {
+        "name": "a mode the client did not propose is refused",
+        "negotiated_mode": "semantic_graph",
+        "session_mode": null
+      },
+      {
+        "name": "a client that proposed text only refuses semantic_frame",
+        "session_config": {"preferred_payload_modes": ["text"], "ttl_secs": 3600},
+        "negotiated_mode": "semantic_frame",
+        "session_mode": null
+      }
+    ]
+  }
+}
