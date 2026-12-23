@@ -41,7 +41,8 @@ fn proposed_payload_modes(config: &Value) -> Vec<PayloadMode> {
         Some(Value::Array(items)) => items.iter().filter_map(payload_mode_name).collect(),
         Some(_) => Vec::new(),
         // Older Rust clients send one mode as `payload_mode`. Honoured only
-        // when the list is absent; remove this fallback after one release.
+        // when the list is absent. 0.3.0 ships with this fallback; 0.4.0
+        // removes it.
         None => config
             .get("payload_mode")
             .and_then(payload_mode_name)
