@@ -125,7 +125,8 @@ impl SessionManager {
         let session_id = uuid::Uuid::new_v4().to_string();
         // Servers before preferred_payload_modes read only payload_mode, so
         // send our first choice there too (text when we propose nothing).
-        // Newer servers read the list first. Remove after one release.
+        // Newer servers read the list first. 0.3.0 ships with this fallback;
+        // 0.4.0 removes it.
         let legacy_mode = proposed_modes.first().copied().unwrap_or(PayloadMode::Text);
         let mut propose = LdpEnvelope::new(
             &session_id,
